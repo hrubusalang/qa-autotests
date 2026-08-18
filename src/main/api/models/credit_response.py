@@ -1,8 +1,8 @@
-from src.main.api.models.base_model import BaseModel
+from main.api.models.base_model import BaseModel
 
 
 class CreditRequestResponse(BaseModel):
-    accountId: int
+    id: int
     amount: float
     termMonths: int
     balance: float
