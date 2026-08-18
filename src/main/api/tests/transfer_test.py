@@ -1,182 +1,64 @@
 import pytest
-import requests
+
+from main.api.generators.model_generator import RandomModelGenerator
+from main.api.models.create_user_request import CreateUserRequest
+from main.api.models.deposit_request import DepositRequest
+from main.api.models.transfer_request import TransferRequest
 
 
 @pytest.mark.api
 class TestTransfer:
 
-    def test_transfer_positive(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "admin",
-                "password": "123456"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+    def test_transfer_positive(self, api_manager, create_user_request):
+        user_1 = create_user_request
+        user_2 = RandomModelGenerator.generate(CreateUserRequest)
+
+        api_manager.admin_steps.create_user(user_2)
+
+        user_1_account = api_manager.user_steps.create_account(user_1)
+        user_2_account = api_manager.user_steps.create_account(user_2)
+
+        deposit_request = DepositRequest(
+            accountId=user_1_account.id,
+            amount=2000
         )
 
-        assert login_admin_response.status_code == 200
-
-        admin_token = login_admin_response.json()["token"]
-
-        create_user1_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "max",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
+        api_manager.user_steps.deposit(
+            deposit_request,
+            user_1.username,
+            user_1.password
         )
 
-        assert create_user1_response.status_code == 200
-
-        create_user2_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "alex",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
+        transfer_request = TransferRequest(
+            fromAccountId=user_1_account.id,
+            toAccountId=user_2_account.id,
+            amount=500
         )
 
-        assert create_user2_response.status_code == 200
-
-        login_user1_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "max",
-                "password": "Pas!sw0rd"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+        response = api_manager.user_steps.transfer(
+            transfer_request,
+            user_1.username,
+            user_1.password
         )
 
-        assert login_user1_response.status_code == 200
-        user1_token = login_user1_response.json()["token"]
+        assert response.fromAccountId == user_1_account.id
+        assert response.toAccountId == user_2_account.id
+        assert response.fromAccountIdBalance == 1500
 
-        login_user2_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "alex",
-                "password": "Pas!sw0rd"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+    def test_transfer_negative_insufficient_funds(self, api_manager, create_user_request):
+        user = create_user_request
+
+        account_1 = api_manager.user_steps.create_account(user)
+        account_2 = api_manager.user_steps.create_account(user)
+
+        transfer_request = TransferRequest(
+            fromAccountId=account_1.id,
+            toAccountId=account_2.id,
+            amount=500
         )
 
-        assert login_user2_response.status_code == 200
-        user2_token = login_user2_response.json()["token"]
-
-        user1_create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user1_token}"}
+        api_manager.user_steps.transfer_invalid(
+            transfer_request,
+            user.username,
+            user.password
         )
-
-        assert user1_create_account_response.status_code == 201
-        user1_account_id = user1_create_account_response.json()["id"]
-
-        user2_create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user2_token}"}
-        )
-
-        assert user2_create_account_response.status_code == 201
-        user2_account_id = user2_create_account_response.json()["id"]
-
-        deposit = requests.post(
-            url="http://localhost:4111/api/account/deposit",
-            json={
-                "accountId": user1_account_id,
-                "amount": 2000
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user1_token}"
-            }
-        )
-
-        assert deposit.status_code == 200, deposit.text
-
-        transfer = requests.post(
-            url="http://localhost:4111/api/account/transfer",
-            json={
-                "fromAccountId": user1_account_id,
-                "toAccountId": user2_account_id,
-                "amount": 500
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user1_token}"
-            }
-        )
-
-        assert transfer.status_code == 200, transfer.text
-
-    def test_transfer_negative_insufficient_funds(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "admin", "password": "123456"},
-            headers={"Content-Type": "application/json"}
-        )
-
-        admin_token = login_admin_response.json()["token"]
-
-        create_user_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "ivan",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
-        )
-
-        assert create_user_response.status_code == 200
-
-        login_user_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "ivan", "password": "Pas!sw0rd"},
-            headers={"Content-Type": "application/json"}
-        )
-
-        user_token = login_user_response.json()["token"]
-
-        create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user_token}"}
-        )
-
-        account_id = create_account_response.json()["id"]
-
-        transfer_response = requests.post(
-            url="http://localhost:4111/api/account/transfer",
-            json={
-                "fromAccountId": account_id,
-                "toAccountId": account_id,
-                "amount": 500
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert transfer_response.status_code == 400
