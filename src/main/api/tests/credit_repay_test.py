@@ -1,79 +1,49 @@
 import pytest
 
+from main.api.classes.api_manager import ApiManager
 from main.api.models.credit_repay_request import CreditRepayRequest
-from main.api.models.credit_request import CreditRequestRequest
-from main.api.models.credit_user_request import CreditUserRequest
-from main.api.generators.model_generator import RandomModelGenerator
+from sqlalchemy.orm import Session
+
+from main.api.db.crud.credit_crud import CreditCrudDb as Credit
 
 
 @pytest.mark.api
 class TestCreditRepay:
 
-    def test_credit_repay_positive(self, api_manager):
-        credit_user_request = RandomModelGenerator.generate(CreditUserRequest)
-
-        api_manager.admin_steps.create_user(credit_user_request)
-
-        account_response = api_manager.user_steps.create_account(
-            credit_user_request
-        )
-
-        credit_request = CreditRequestRequest(
-            accountId=account_response.id,
-            amount=5000,
-            termMonths=12
-        )
-
-        credit_response = api_manager.user_steps.credit_request(
-            credit_request,
-            credit_user_request.username,
-            credit_user_request.password
-        )
-
+    def test_credit_repay_positive(self,db_session: Session, api_manager: ApiManager, credit_user, credit_account, credit):
         credit_repay_request = CreditRepayRequest(
-            creditId=credit_response.creditId,
-            accountId=account_response.id,
+            creditId=credit.creditId,
+            accountId=credit_account.id,
             amount=5000
         )
 
-        repay_response = api_manager.user_steps.credit_repay(
+        response = api_manager.user_steps.credit_repay(
             credit_repay_request,
-            credit_user_request.username,
-            credit_user_request.password
+            credit_user.username,
+            credit_user.password
         )
 
-        assert repay_response.creditId == credit_response.creditId
-        assert repay_response.amountDeposited == credit_repay_request.amount
+        assert response.creditId == credit.creditId
+        assert response.amountDeposited == credit_repay_request.amount
 
-    def test_credit_repay_negative_partial_payment(self, api_manager):
-        credit_user_request = RandomModelGenerator.generate(CreditUserRequest)
+        credit_from_db = Credit.get_credit_by_id(db_session, credit.creditId)
+        assert credit_from_db.balance == 0, 'Баланс кредита не обнулен после полного погашения'
 
-        api_manager.admin_steps.create_user(credit_user_request)
-
-        account_response = api_manager.user_steps.create_account(
-            credit_user_request
-        )
-
-        credit_request = CreditRequestRequest(
-            accountId=account_response.id,
-            amount=5000,
-            termMonths=12
-        )
-
-        credit_response = api_manager.user_steps.credit_request(
-            credit_request,
-            credit_user_request.username,
-            credit_user_request.password
-        )
-
+    def test_credit_repay_negative_partial_payment(self, db_session: Session, api_manager: ApiManager, credit_user, credit_account, credit):
         credit_repay_request = CreditRepayRequest(
-            creditId=credit_response.creditId,
-            accountId=account_response.id,
+            creditId=credit.creditId,
+            accountId=credit_account.id,
             amount=1000
         )
 
+        balance_before = Credit.get_credit_by_id(db_session, credit.creditId).balance
+
         api_manager.user_steps.credit_repay_invalid(
             credit_repay_request,
-            credit_user_request.username,
-            credit_user_request.password
+            credit_user.username,
+            credit_user.password
         )
+
+        balance_after = Credit.get_credit_by_id(db_session, credit.creditId).balance
+
+        assert balance_after == balance_before, 'Баланс кредита изменился после частичного погашения'

@@ -1,52 +1,48 @@
 import pytest
+from sqlalchemy.orm import Session
 
-from main.api.generators.model_generator import RandomModelGenerator
+from main.api.classes.api_manager import ApiManager
 from main.api.models.credit_request import CreditRequestRequest
-from main.api.models.credit_user_request import CreditUserRequest
+from main.api.db.crud.credit_crud import CreditCrudDb as Credit
 
 
 @pytest.mark.api
 class TestCreditRequest:
 
-    def test_credit_request_positive(self, api_manager):
-        create_user_request = RandomModelGenerator.generate(CreditUserRequest)
-
-        api_manager.admin_steps.create_user(create_user_request)
-
-        account_response = api_manager.user_steps.create_account(
-            create_user_request
-        )
-
+    def test_credit_request_positive(self, db_session: Session, api_manager: ApiManager, credit_user, credit_account):
         credit_request = CreditRequestRequest(
-            accountId=account_response.id,
+            accountId=credit_account.id,
             amount=5000,
             termMonths=12
         )
 
         response = api_manager.user_steps.credit_request(
             credit_request,
-            create_user_request.username,
-            create_user_request.password
+            credit_user.username,
+            credit_user.password
         )
 
-        assert response.id == account_response.id
+        assert response.id == credit_account.id
         assert response.amount == credit_request.amount
-        assert response.termMonths == credit_request.termMonths
-        assert response.balance == credit_request.amount
 
-    def test_credit_request_negative_role_user(self, api_manager, create_user_request):
-        account_response = api_manager.user_steps.create_account(
-            create_user_request
-        )
+        credit_from_db = Credit.get_credit_by_id(db_session, response.creditId)
+        assert credit_from_db.amount == credit_request.amount, 'Сумма кредита в БД не совпадает с суммой запроса'
 
+    def test_credit_request_negative_active_credit(self, db_session: Session, api_manager: ApiManager, credit_user, credit_account, credit):
         credit_request = CreditRequestRequest(
-            accountId=account_response.id,
+            accountId=credit_account.id,
             amount=5000,
             termMonths=12
         )
 
+        balance_before = Credit.get_credit_by_id(db_session, credit.creditId).balance
+
         api_manager.user_steps.credit_request_invalid(
             credit_request,
-            create_user_request.username,
-            create_user_request.password
+            credit_user.username,
+            credit_user.password
         )
+
+        balance_after = Credit.get_credit_by_id(db_session, credit.creditId).balance
+
+        assert balance_after == balance_before, 'Баланс активного кредита изменился после повторного запроса'

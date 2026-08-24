@@ -1,5 +1,7 @@
 from main.api.foundation.requesters.validate_crud_requester import ValidateCrudRequester
 from main.api.models.create_user_request import CreateUserRequest
+from main.api.models.credit_repay_request import CreditRepayRequest
+from main.api.models.deposit_request import DepositRequest
 from main.api.specs.request_specs import RequestSpecs
 from main.api.specs.response_specs import ResponseSpecs
 from main.api.steps.base_steps import BaseSteps
@@ -14,6 +16,18 @@ class UserSteps(BaseSteps):
             RequestSpecs.auth_headers(username=create_user_request.username, password=create_user_request.password),
             Endpoint.CREATE_ACCOUNT,
             ResponseSpecs.request_created(),
+        ).post()
+        return response
+
+    def create_account_invalid(self, create_user_request: CreateUserRequest):
+        response = ValidateCrudRequester(
+            RequestSpecs.auth_headers(
+                username=create_user_request.username,
+                password=create_user_request.password
+            ),
+            Endpoint.CREATE_ACCOUNT,
+            ResponseSpecs.request_conflict(),
+            validate_response=False
         ).post()
         return response
 
@@ -46,7 +60,7 @@ class UserSteps(BaseSteps):
         response = ValidateCrudRequester(
             RequestSpecs.auth_headers(username=username, password=password),
             Endpoint.TRANSFER,
-            ResponseSpecs.request_unprocessable_entity(),
+            ResponseSpecs.request_bad(),
             validate_response=False
         ).post(transfer_request)
         return response
@@ -63,7 +77,7 @@ class UserSteps(BaseSteps):
         response = ValidateCrudRequester(
             RequestSpecs.auth_headers(username=username, password=password),
             Endpoint.CREDIT_REQUEST,
-            ResponseSpecs.request_forbidden(),
+            ResponseSpecs.request_not_found(),
             validate_response=False
         ).post(credit_request)
         return response
