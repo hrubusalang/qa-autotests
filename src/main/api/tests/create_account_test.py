@@ -1,55 +1,28 @@
 import pytest
-import requests
+from sqlalchemy.orm import Session
 
-from src.main.api.models.create_user_request import CreateUserRequest
-from src.main.api.models.create_user_response import CreateUserResponse
-from src.main.api.models.login_user_request import LoginUserRequest
+from main.api.classes.api_manager import ApiManager
+from main.api.db.crud.account_crud import AccountCrudDb as Account
+from main.api.models.create_user_request import CreateUserRequest
+from main.api.db.crud.user_crud import UserCrudDb as User
 
 
 @pytest.mark.api
-class TestAccount:
+class TestCreateAccount:
 
-    def test_create_account_positive(self):
-        login_user_request = LoginUserRequest(username="admin", password="123456")
-        login_user_http_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json=login_user_request.model_dump(),
-            headers={"Content-Type": "application/json"}
-        )
+    def test_create_account(self,db_session: Session, api_manager: ApiManager, create_user_request: CreateUserRequest):
+        response = api_manager.user_steps.create_account(create_user_request)
 
-        assert login_user_http_response.status_code == 200
-        admin_token = login_user_http_response.json()["token"]
+        assert response.balance == 0
 
-        create_user_request = CreateUserRequest(username="user12", password="Pas!sw0rd", role="ROLE_USER")
-        create_user_http_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json=create_user_request.model_dump(),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
-        )
+        account_from_db = Account.get_account_by_id(db_session, response.id)
+        assert account_from_db.id == response.id, 'Аккаунт не создан, id аккаунта нет в БД'
+        assert account_from_db.balance is not None, 'Поле баланса для созданного аккаунта отсутствует в БД'
 
-        assert create_user_http_response.status_code == 200
-        create_user_response = CreateUserResponse(**create_user_http_response.json())
-        assert create_user_request.username == create_user_response.username
-        assert create_user_request.role == create_user_response.role
+    def test_create_account_negative_third_account(self, db_session: Session, api_manager: ApiManager, two_user_accounts):
+        api_manager.user_steps.create_account_invalid(two_user_accounts)
 
-        login_user_request = LoginUserRequest(username="user12", password="Pas!sw0rd")
-        login_user_http_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json=login_user_request.model_dump(),
-            headers={"Content-Type": "application/json"}
-        )
+        user_from_db = User.get_user_by_username(db_session, two_user_accounts.username)
+        accounts_from_db = Account.get_accounts_by_user_id(db_session, user_from_db.id)
 
-        assert login_user_http_response.status_code == 200
-        user_token = login_user_http_response.json()["token"]
-
-        create_account_http_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert create_account_http_response.status_code == 201
+        assert len(accounts_from_db) == 2, 'Счет создан, ошибка'

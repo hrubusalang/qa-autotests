@@ -1,0 +1,17 @@
+import pytest
+from main.api.models.create_user_request import CreateUserRequest
+from main.api.generators.model_generator import RandomModelGenerator
+from main.api.models.credit_user_request import CreditUserRequest
+
+
+@pytest.fixture
+def create_user_request(api_manager):
+    user_request = RandomModelGenerator.generate(CreateUserRequest)
+    api_manager.admin_steps.create_user(user_request)
+    return user_request
+
+@pytest.fixture
+def credit_user(api_manager):
+    credit_user_request = RandomModelGenerator.generate(CreditUserRequest)
+    api_manager.admin_steps.create_user(credit_user_request)
+    return credit_user_request

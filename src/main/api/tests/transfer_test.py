@@ -1,182 +1,65 @@
 import pytest
-import requests
+from sqlalchemy.orm import Session
+
+from main.api.classes.api_manager import ApiManager
+from main.api.db.crud.transfer_crud import TransactionCrudDb as Transaction
+from main.api.models.transfer_request import TransferRequest
 
 
 @pytest.mark.api
 class TestTransfer:
 
-    def test_transfer_positive(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "admin",
-                "password": "123456"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+    def test_transfer_positive(self, db_session: Session, api_manager: ApiManager, funded_transfer_accounts):
+        user_1, user_2, user_1_account, user_2_account = funded_transfer_accounts
+
+        transfer_request = TransferRequest(
+            fromAccountId=user_1_account.id,
+            toAccountId=user_2_account.id,
+            amount=500
         )
 
-        assert login_admin_response.status_code == 200
-
-        admin_token = login_admin_response.json()["token"]
-
-        create_user1_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "max",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
+        response = api_manager.user_steps.transfer(
+            transfer_request,
+            user_1.username,
+            user_1.password
         )
 
-        assert create_user1_response.status_code == 200
+        assert response.fromAccountId == user_1_account.id
+        assert response.toAccountId == user_2_account.id
+        assert response.fromAccountIdBalance == 1500
 
-        create_user2_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "alex",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
+        transaction_from_db = Transaction.get_transaction_by_accounts(
+            db_session,
+            user_1_account.id,
+            user_2_account.id,
+            transfer_request.amount
         )
 
-        assert create_user2_response.status_code == 200
+        assert transaction_from_db is not None, 'Транзакция перевода не найдена в БД'
+        assert transaction_from_db.from_account_id == user_1_account.id, 'Счет отправителя в БД не совпадает'
+        assert transaction_from_db.to_account_id == user_2_account.id, 'Счет получателя в БД не совпадает'
+        assert transaction_from_db.amount == transfer_request.amount, 'Сумма перевода в БД не совпадает'
 
-        login_user1_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "max",
-                "password": "Pas!sw0rd"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+    def test_transfer_negative_amount_less_than_min(self, db_session: Session, api_manager: ApiManager, funded_transfer_accounts):
+        user_1, _, user_1_account, user_2_account = funded_transfer_accounts
+
+        transfer_request = TransferRequest(
+            fromAccountId=user_1_account.id,
+            toAccountId=user_2_account.id,
+            amount=499
         )
 
-        assert login_user1_response.status_code == 200
-        user1_token = login_user1_response.json()["token"]
-
-        login_user2_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "alex",
-                "password": "Pas!sw0rd"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+        api_manager.user_steps.transfer_invalid(
+            transfer_request,
+            user_1.username,
+            user_1.password
         )
 
-        assert login_user2_response.status_code == 200
-        user2_token = login_user2_response.json()["token"]
-
-        user1_create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user1_token}"}
+        transaction_from_db = Transaction.get_transaction_by_accounts(
+            db_session,
+            user_1_account.id,
+            user_2_account.id,
+            transfer_request.amount
         )
 
-        assert user1_create_account_response.status_code == 201
-        user1_account_id = user1_create_account_response.json()["id"]
-
-        user2_create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user2_token}"}
-        )
-
-        assert user2_create_account_response.status_code == 201
-        user2_account_id = user2_create_account_response.json()["id"]
-
-        deposit = requests.post(
-            url="http://localhost:4111/api/account/deposit",
-            json={
-                "accountId": user1_account_id,
-                "amount": 2000
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user1_token}"
-            }
-        )
-
-        assert deposit.status_code == 200, deposit.text
-
-        transfer = requests.post(
-            url="http://localhost:4111/api/account/transfer",
-            json={
-                "fromAccountId": user1_account_id,
-                "toAccountId": user2_account_id,
-                "amount": 500
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user1_token}"
-            }
-        )
-
-        assert transfer.status_code == 200, transfer.text
-
-    def test_transfer_negative_insufficient_funds(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "admin", "password": "123456"},
-            headers={"Content-Type": "application/json"}
-        )
-
-        admin_token = login_admin_response.json()["token"]
-
-        create_user_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "ivan",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
-        )
-
-        assert create_user_response.status_code == 200
-
-        login_user_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "ivan", "password": "Pas!sw0rd"},
-            headers={"Content-Type": "application/json"}
-        )
-
-        user_token = login_user_response.json()["token"]
-
-        create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user_token}"}
-        )
-
-        account_id = create_account_response.json()["id"]
-
-        transfer_response = requests.post(
-            url="http://localhost:4111/api/account/transfer",
-            json={
-                "fromAccountId": account_id,
-                "toAccountId": account_id,
-                "amount": 500
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert transfer_response.status_code == 400
+        assert transaction_from_db is None, 'Транзакция была создана в БД после неуспешного перевода'
