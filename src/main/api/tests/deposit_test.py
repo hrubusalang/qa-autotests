@@ -1,153 +1,60 @@
 import pytest
-import requests
+from sqlalchemy.orm import Session
+
+from main.api.classes.api_manager import ApiManager
+from main.api.db.crud.account_crud import AccountCrudDb as Account
+from main.api.models.create_user_request import CreateUserRequest
+from main.api.models.deposit_request import DepositRequest
 
 
 @pytest.mark.api
 class TestDeposit:
 
-    def test_deposit_positive(self):
-        # 1. login admin
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "admin",
-                "password": "123456"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+    def test_deposit_positive(
+            self,
+            db_session: Session,
+            api_manager: ApiManager,
+            create_user_request: CreateUserRequest,
+            deposit_account,
+            deposit_amount
+    ):
+        deposit_request = DepositRequest(
+            accountId=deposit_account.id,
+            amount=deposit_amount
         )
 
-        assert login_admin_response.status_code == 200, login_admin_response.text
-        admin_token = login_admin_response.json()["token"]
-
-        create_user_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "depositUser",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
+        deposit_response = api_manager.user_steps.deposit(
+            deposit_request,
+            create_user_request.username,
+            create_user_request.password
         )
 
-        assert create_user_response.status_code == 200
+        assert deposit_request.amount == deposit_response.balance
 
-        login_user_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "depositUser",
-                "password": "Pas!sw0rd"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
+        account_from_db = Account.get_account_by_id(db_session, deposit_account.id)
+        assert account_from_db.balance == deposit_request.amount, 'Баланс счета в БД не совпадает с суммой депозита'
+
+    def test_deposit_negative_small_amount(
+            self,
+            db_session: Session,
+            api_manager: ApiManager,
+            create_user_request: CreateUserRequest,
+            deposit_account,
+            deposit_small_amount
+    ):
+        deposit_request = DepositRequest(
+            accountId=deposit_account.id,
+            amount=deposit_small_amount
         )
 
-        assert login_user_response.status_code == 200
-        user_token = login_user_response.json()["token"]
+        balance_before = Account.get_account_by_id(db_session, deposit_account.id).balance
 
-        create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={
-                "Authorization": f"Bearer {user_token}"
-            }
+        api_manager.user_steps.deposit_invalid(
+            deposit_request,
+            create_user_request.username,
+            create_user_request.password
         )
 
-        assert create_account_response.status_code == 201
+        balance_after = Account.get_account_by_id(db_session, deposit_account.id).balance
 
-        account_id = create_account_response.json()["id"]
-
-        deposit_response = requests.post(
-            url="http://localhost:4111/api/account/deposit",
-            json={
-                "accountId": account_id,
-                "amount": 1500
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert deposit_response.status_code == 200, deposit_response.text
-        assert deposit_response.json()["balance"] >= 1500
-
-    def test_deposit_negative_small_amount(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "admin",
-                "password": "123456"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
-        )
-
-        admin_token = login_admin_response.json()["token"]
-
-        # create user
-        create_user_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "depositUser2",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
-        )
-
-        assert create_user_response.status_code == 200
-
-        # login user
-        login_user_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={
-                "username": "depositUser2",
-                "password": "Pas!sw0rd"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "accept": "application/json"
-            }
-        )
-
-        assert login_user_response.status_code == 200
-
-        user_token = login_user_response.json()["token"]
-
-        # create account
-        create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert create_account_response.status_code == 201
-
-        account_id = create_account_response.json()["id"]
-
-        deposit_response = requests.post(
-            url="http://localhost:4111/api/account/deposit",
-            json={
-                "accountId": account_id,
-                "amount": 10
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert deposit_response.status_code == 400
+        assert balance_after == balance_before, 'Баланс счета изменился после неуспешного депозита'

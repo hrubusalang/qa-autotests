@@ -1,114 +1,48 @@
 import pytest
-import requests
+from sqlalchemy.orm import Session
+
+from main.api.classes.api_manager import ApiManager
+from main.api.models.credit_request import CreditRequestRequest
+from main.api.db.crud.credit_crud import CreditCrudDb as Credit
 
 
 @pytest.mark.api
 class TestCreditRequest:
 
-    def test_credit_request_positive(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "admin", "password": "123456"},
-            headers={"Content-Type": "application/json"}
+    def test_credit_request_positive(self, db_session: Session, api_manager: ApiManager, credit_user, credit_account):
+        credit_request = CreditRequestRequest(
+            accountId=credit_account.id,
+            amount=5000,
+            termMonths=12
         )
 
-        admin_token = login_admin_response.json()["token"]
-
-        create_user_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "max1",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_CREDIT_SECRET"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
+        response = api_manager.user_steps.credit_request(
+            credit_request,
+            credit_user.username,
+            credit_user.password
         )
 
-        assert create_user_response.status_code == 200
+        assert response.id == credit_account.id
+        assert response.amount == credit_request.amount
 
-        login_user_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "max1", "password": "Pas!sw0rd"},
-            headers={"Content-Type": "application/json"}
+        credit_from_db = Credit.get_credit_by_id(db_session, response.creditId)
+        assert credit_from_db.amount == credit_request.amount, 'Сумма кредита в БД не совпадает с суммой запроса'
+
+    def test_credit_request_negative_active_credit(self, db_session: Session, api_manager: ApiManager, credit_user, credit_account, credit):
+        credit_request = CreditRequestRequest(
+            accountId=credit_account.id,
+            amount=5000,
+            termMonths=12
         )
 
-        user_token = login_user_response.json()["token"]
+        balance_before = Credit.get_credit_by_id(db_session, credit.creditId).balance
 
-        create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user_token}"}
+        api_manager.user_steps.credit_request_invalid(
+            credit_request,
+            credit_user.username,
+            credit_user.password
         )
 
-        account_id = create_account_response.json()["id"]
+        balance_after = Credit.get_credit_by_id(db_session, credit.creditId).balance
 
-        credit_request_response = requests.post(
-            url="http://localhost:4111/api/credit/request",
-            json={
-                "accountId": account_id,
-                "amount": 5000,
-                "termMonths": 12
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert credit_request_response.status_code == 201
-
-    def test_credit_request_negative_role_user(self):
-        login_admin_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "admin", "password": "123456"},
-            headers={"Content-Type": "application/json"}
-        )
-
-        admin_token = login_admin_response.json()["token"]
-
-        create_user_response = requests.post(
-            url="http://localhost:4111/api/admin/create",
-            json={
-                "username": "alex2",
-                "password": "Pas!sw0rd",
-                "role": "ROLE_USER"
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {admin_token}"
-            }
-        )
-
-        assert create_user_response.status_code == 200
-
-        login_user_response = requests.post(
-            url="http://localhost:4111/api/auth/token/login",
-            json={"username": "alex2", "password": "Pas!sw0rd"},
-            headers={"Content-Type": "application/json"}
-        )
-
-        user_token = login_user_response.json()["token"]
-
-        create_account_response = requests.post(
-            url="http://localhost:4111/api/account/create",
-            headers={"Authorization": f"Bearer {user_token}"}
-        )
-
-        account_id = create_account_response.json()["id"]
-
-        credit_request_response = requests.post(
-            url="http://localhost:4111/api/credit/request",
-            json={
-                "accountId": account_id,
-                "amount": 5000,
-                "termMonths": 12
-            },
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {user_token}"
-            }
-        )
-
-        assert credit_request_response.status_code == 403
+        assert balance_after == balance_before, 'Баланс активного кредита изменился после повторного запроса'
