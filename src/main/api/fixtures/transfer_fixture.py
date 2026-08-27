@@ -25,13 +25,13 @@ def transfer_accounts(api_manager, transfer_users):
     return user_1_account, user_2_account
 
 @pytest.fixture
-def funded_transfer_accounts(api_manager, transfer_users, transfer_accounts):
+def funded_transfer_accounts(api_manager, transfer_users, transfer_accounts, transfer_deposit_amount):
     user_1, user_2 = transfer_users
     user_1_account, user_2_account = transfer_accounts
 
     deposit_request = DepositRequest(
         accountId=user_1_account.id,
-        amount=2000
+        amount=transfer_deposit_amount
     )
 
     api_manager.user_steps.deposit(
@@ -41,3 +41,16 @@ def funded_transfer_accounts(api_manager, transfer_users, transfer_accounts):
     )
 
     return user_1, user_2, user_1_account, user_2_account
+
+@pytest.fixture
+def transfer_deposit_amount():
+    return 2000
+
+
+@pytest.fixture
+def transfer_amount():
+    return 500
+
+@pytest.fixture
+def transfer_amount_less_than_min():
+    return 499

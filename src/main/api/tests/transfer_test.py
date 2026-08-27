@@ -9,13 +9,20 @@ from main.api.models.transfer_request import TransferRequest
 @pytest.mark.api
 class TestTransfer:
 
-    def test_transfer_positive(self, db_session: Session, api_manager: ApiManager, funded_transfer_accounts):
+    def test_transfer_positive(
+            self,
+            db_session: Session,
+            api_manager: ApiManager,
+            funded_transfer_accounts,
+            transfer_amount,
+            transfer_deposit_amount
+    ):
         user_1, user_2, user_1_account, user_2_account = funded_transfer_accounts
 
         transfer_request = TransferRequest(
             fromAccountId=user_1_account.id,
             toAccountId=user_2_account.id,
-            amount=500
+            amount=transfer_amount
         )
 
         response = api_manager.user_steps.transfer(
@@ -24,9 +31,9 @@ class TestTransfer:
             user_1.password
         )
 
-        assert response.fromAccountId == user_1_account.id
-        assert response.toAccountId == user_2_account.id
-        assert response.fromAccountIdBalance == 1500
+        assert response.fromAccountId == user_1_account.id, 'ID счета отправителя не совпадает'
+        assert response.toAccountId == user_2_account.id, 'ID счета получателя не совпадает'
+        assert response.fromAccountIdBalance == transfer_deposit_amount - transfer_amount, 'Баланс счета отправителя не соответствует ожидаемому'
 
         transaction_from_db = Transaction.get_transaction_by_accounts(
             db_session,
@@ -40,13 +47,19 @@ class TestTransfer:
         assert transaction_from_db.to_account_id == user_2_account.id, 'Счет получателя в БД не совпадает'
         assert transaction_from_db.amount == transfer_request.amount, 'Сумма перевода в БД не совпадает'
 
-    def test_transfer_negative_amount_less_than_min(self, db_session: Session, api_manager: ApiManager, funded_transfer_accounts):
+    def test_transfer_negative_amount_less_than_min(
+            self,
+            db_session: Session,
+            api_manager: ApiManager,
+            funded_transfer_accounts,
+            transfer_amount_less_than_min
+    ):
         user_1, _, user_1_account, user_2_account = funded_transfer_accounts
 
         transfer_request = TransferRequest(
             fromAccountId=user_1_account.id,
             toAccountId=user_2_account.id,
-            amount=499
+            amount=transfer_amount_less_than_min
         )
 
         api_manager.user_steps.transfer_invalid(
